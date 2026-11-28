@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
+const isProd = process.env.NODE_ENV === "production";
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
+  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"} https:`,
   "style-src 'self' 'unsafe-inline' https:",
   "img-src 'self' data: blob: https: http:",
   "font-src 'self' data: https:",

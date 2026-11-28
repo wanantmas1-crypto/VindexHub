@@ -65,7 +65,7 @@ async function saveUploadedImage(file: File, folder: string, maxBytes = 5 * 1024
 export async function adminLogin(_: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const h = await headers();
   const ip = getClientIp(h);
-  const rl = rateLimit(`admin-login:${ip}`, 10, 15 * 60 * 1000);
+  const rl = await rateLimit(`admin-login:${ip}`, 10, 15 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: "Too many login attempts. Please try again later." };
 
   const email = String(formData.get("email") ?? "");

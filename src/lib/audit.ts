@@ -4,6 +4,16 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { auditLogs } from "./db/schema";
 
+const CRITICAL = new Set(["admin.login", "admin.logout", "product.delete", "settings.update", "webhook.error"]);
+
+async function alertAudit(entry: Record<string, unknown>) {
+  const url = process.env.AUDIT_ALERT_WEBHOOK_URL;
+  if (!url || !CRITICAL.has(String(entry.action))) return;
+  try {
+    await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "audit", ...entry, at: new Date().toISOString() }), cache: "no-store" });
+  } catch (e) { console.error("[audit.alert]", e); }
+}
+
 export async function logAudit(entry: {
   actorEmail?: string | null;
   action: string;
@@ -48,4 +58,5 @@ export async function logAudit(entry: {
       console.error("[audit]", e);
     }
   }
+  void alertAudit(entry as any);
 }

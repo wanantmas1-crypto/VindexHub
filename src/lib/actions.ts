@@ -24,7 +24,7 @@ export type ActionState = {
 
 export async function submitServiceRequest(_: ActionState, formData: FormData): Promise<ActionState> {
   const h = await headers();
-  const rl = rateLimit(`svc-req:${getClientIp(h)}`, 5, 10 * 60 * 1000);
+  const rl = await rateLimit(`svc-req:${getClientIp(h)}`, 5, 10 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: "Too many requests. Please try again later." };
   const raw = Object.fromEntries(formData.entries());
   const parsed = serviceRequestSchema.safeParse(raw);
@@ -55,7 +55,7 @@ export async function submitServiceRequest(_: ActionState, formData: FormData): 
 
 export async function submitReview(_: ActionState, formData: FormData): Promise<ActionState> {
   const h = await headers();
-  const rl = rateLimit(`review:${getClientIp(h)}`, 5, 10 * 60 * 1000);
+  const rl = await rateLimit(`review:${getClientIp(h)}`, 5, 10 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: "Too many requests. Please try again later." };
   const raw = Object.fromEntries(formData.entries());
   const parsed = reviewSchema.safeParse(raw);
@@ -120,7 +120,7 @@ export type OrderLookupState = {
 
 export async function lookupOrder(_: OrderLookupState, formData: FormData): Promise<OrderLookupState> {
   const h = await headers();
-  const rl = rateLimit(`order-lookup:${getClientIp(h)}`, 20, 10 * 60 * 1000);
+  const rl = await rateLimit(`order-lookup:${getClientIp(h)}`, 20, 10 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: "Too many requests. Please try again later." };
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const orderId = Number(formData.get("orderId"));
@@ -142,7 +142,7 @@ export async function lookupOrder(_: OrderLookupState, formData: FormData): Prom
 export async function createCheckout(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
     const h = await headers();
-    const rl = rateLimit(`checkout:${getClientIp(h)}`, 15, 10 * 60 * 1000);
+    const rl = await rateLimit(`checkout:${getClientIp(h)}`, 15, 10 * 60 * 1000);
     if (!rl.ok) return { ok: false, message: "Too many checkout attempts. Please try again later." };
     const email = String(formData.get("email") ?? "");
     const phone = String(formData.get("phone") ?? "");
@@ -288,7 +288,7 @@ export async function createCheckout(_: ActionState, formData: FormData): Promis
 
 export async function submitFeedback(_: ActionState, formData: FormData): Promise<ActionState> {
   const h = await headers();
-  const rl = rateLimit(`feedback:${getClientIp(h)}`, 5, 10 * 60 * 1000);
+  const rl = await rateLimit(`feedback:${getClientIp(h)}`, 5, 10 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: "Too many requests. Please try again later." };
   const raw = Object.fromEntries(formData.entries());
   const parsed = feedbackSchema.safeParse(raw);

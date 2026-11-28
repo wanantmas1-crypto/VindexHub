@@ -6,7 +6,7 @@ import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: Request, { params }: { params: Promise<{ itemId: string }> }) {
   const ip = getClientIp(request.headers);
-  const rl = rateLimit(`dl:${ip}`, 30, 10 * 60 * 1000);
+  const rl = await rateLimit(`dl:${ip}`, 30, 10 * 60 * 1000);
   if (!rl.ok) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   const { itemId } = await params;
   const id = Number(itemId);
