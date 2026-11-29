@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useActionState, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useActionState, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Lock, ArrowRight, CreditCard } from "lucide-react";
 import { Container } from "@/components/container";
@@ -11,17 +11,87 @@ import { useCartStore, cartTotal } from "@/lib/cart-store";
 import { createCheckout, type ActionState } from "@/lib/actions";
 import { formatPrice } from "@/lib/utils";
 
+declare global {
+  interface Window {
+    PaystackPop?: any;
+  }
+}
+
+function loadPaystackScript() {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.PaystackPop) return Promise.resolve(true);
+  const existing = document.querySelector('script[data-paystack-inline="1"]') as HTMLScriptElement | null;
+  if (existing) {
+    return new Promise<boolean>((resolve) => {
+      existing.addEventListener("load", () => resolve(true), { once: true });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+    });
+  }
+  return new Promise<boolean>((resolve) => {
+    const s = document.createElement("script");
+    s.src = "https://js.paystack.co/v1/inline.js";
+    s.async = true;
+    s.defer = true;
+    s.dataset.paystackInline = "1";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
+
 const initial: ActionState = { ok: false, message: "" };
 
 function CheckoutContent() {
   const { items } = useCartStore();
   const [mounted, setMounted] = useState(false);
   const [state, action, pending] = useActionState(createCheckout, initial);
+  const [popupError, setPopupError] = useState("");
+  const [popupLaunched, setPopupLaunched] = useState(false);
   const searchParams = useSearchParams();
+  const router = useRouter();
   const canceled = searchParams.get("canceled") === "1";
+  const handledRef = useRef<string | null>(null);
 
   useEffect(() => setMounted(true), []);
   useEffect(() => { document.title = "Checkout | Vindex Hub"; }, []);
+
+  useEffect(() => {
+    const p = state.paystack;
+    if (!state.ok || !p) return;
+    if (handledRef.current === p.reference) return;
+    handledRef.current = p.reference;
+    let cancelled = false;
+
+    (async () => {
+      const loaded = await loadPaystackScript();
+      if (cancelled) return;
+      if (!loaded || !window.PaystackPop) {
+        setPopupError("Could not load secure payment. Please disable blockers and try again.");
+        setPopupLaunched(false);
+        return;
+      }
+      const handler = window.PaystackPop.setup({
+        key: p.publicKey,
+        email: p.email,
+        amount: p.amount,
+        currency: p.currency,
+        ref: p.reference,
+        access_code: p.accessCode,
+        callback: (response: any) => {
+          const ref = encodeURIComponent(response?.reference || p.reference);
+          router.push(`/checkout/success?order=${p.orderId}&token=${p.downloadToken}&reference=${ref}`);
+        },
+        onClose: () => {
+          setPopupError("Payment window closed. If you completed payment, wait a moment and check your order status.");
+          setPopupLaunched(false);
+        },
+      });
+      handler.openIframe();
+      setPopupLaunched(true);
+    })();
+
+    return () => { cancelled = true; };
+  }, [state, router]);
 
   if (!mounted) return <main className="py-14 sm:py-16"><Container><p className="text-muted">Loading...</p></Container></main>;
   const total = cartTotal(items);
@@ -56,9 +126,10 @@ function CheckoutContent() {
               </div>
               {canceled && <p className="text-sm text-warning">Checkout was canceled. Your cart is still here.</p>}
               {state.message && !state.ok && <p className="text-sm text-danger">{state.message}</p>}
-              <Button type="submit" disabled={pending || items.length === 0} className="w-full sm:w-auto">
+              {popupError && <p className="text-sm text-warning">{popupError}</p>}
+              <Button type="submit" disabled={pending || popupLaunched || items.length === 0} className="w-full sm:w-auto">
                 <Lock className="h-4 w-4" />
-                {pending ? "Redirecting to Paystack..." : `Pay ${formatPrice(total, currency)}`}
+                {pending ? "Preparing secure payment..." : popupLaunched ? "Payment window opened..." : `Pay ${formatPrice(total, currency)}`}
               </Button>
               <p className="text-xs text-muted flex items-center gap-1.5"><CreditCard className="h-3.5 w-3.5" />Secure payment via Paystack. Download access is granted only after confirmed payment.</p>
             </form>

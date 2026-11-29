@@ -85,6 +85,7 @@ async function main() {
       timeline TEXT,
       message TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'new',
+      tracking_token TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS orders (

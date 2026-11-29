@@ -70,6 +70,7 @@ export const serviceRequests = sqliteTable("service_requests", {
   timeline: text("timeline"),
   message: text("message").notNull(),
   status: text("status").notNull().default("new"),
+  trackingToken: text("tracking_token"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

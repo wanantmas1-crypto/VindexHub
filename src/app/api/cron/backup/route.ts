@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       services: await db.select().from(services),
       projects: await db.select().from(projects),
       reviews: await db.select().from(reviews),
-      serviceRequests: await db.select().from(serviceRequests),
+      serviceRequests: await db.select().from(serviceRequests).catch(() => []),
       feedbackMessages: await db.select().from(feedbackMessages),
       orders: await db.select().from(orders),
       orderItems: await db.select().from(orderItems),

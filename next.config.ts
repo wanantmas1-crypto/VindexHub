@@ -9,6 +9,7 @@ const csp = [
   "font-src 'self' data: https:",
   "connect-src 'self' https: wss:",
   "media-src 'self' data: blob: https:",
+  "frame-src 'self' https://checkout.paystack.com https://*.paystack.co https://*.paystack.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self' https:",

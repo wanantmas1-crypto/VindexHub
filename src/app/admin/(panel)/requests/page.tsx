@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getAllServiceRequests } from "@/lib/data";
 import { setServiceRequestStatus } from "@/lib/admin-actions";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,11 @@ export default async function AdminRequestsPage() {
               <div>
                 <div className="font-medium">{req.name} <span className="text-muted font-normal">({req.email})</span></div>
                 <div className="text-sm text-muted">Service #{req.serviceId} • {new Date(req.createdAt).toLocaleString()}</div>
+                {(req as any).trackingToken && (
+                  <Link href={`/services/request/${req.id}?token=${(req as any).trackingToken}`} className="mt-1 inline-block text-xs text-primary underline underline-offset-2" target="_blank">
+                    Open tracking link
+                  </Link>
+                )}
               </div>
               <Badge variant={req.status === "new" ? "warning" : req.status === "completed" ? "success" : "default"}>{req.status}</Badge>
             </div>

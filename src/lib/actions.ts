@@ -11,6 +11,7 @@ import { getStripe, isStripeConfigured } from "./stripe";
 import { createDownloadToken } from "./orders";
 import { isPaystackConfigured, initializePaystackTransaction } from "./paystack";
 import { getClientIp, rateLimit } from "./rate-limit";
+import { randomUUID } from "crypto";
 
 export type ActionState = {
   ok: boolean;
@@ -20,6 +21,17 @@ export type ActionState = {
   paymentPending?: boolean;
   checkoutRequestId?: string;
   downloadToken?: string;
+  trackingUrl?: string;
+  paystack?: {
+    accessCode: string;
+    reference: string;
+    publicKey: string;
+    email: string;
+    amount: number;
+    currency: string;
+    orderId: number;
+    downloadToken: string;
+  };
 };
 
 export async function submitServiceRequest(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -33,8 +45,9 @@ export async function submitServiceRequest(_: ActionState, formData: FormData): 
   }
 
   const data = parsed.data;
+  const trackingToken = randomUUID();
   try {
-    await db.insert(serviceRequests).values({
+    const values = {
       serviceId: data.serviceId,
       name: data.name,
       email: data.email,
@@ -43,10 +56,23 @@ export async function submitServiceRequest(_: ActionState, formData: FormData): 
       timeline: data.timeline || null,
       message: data.message,
       status: "new",
-    });
+      trackingToken,
+    } as any;
+    let inserted;
+    try {
+      inserted = await db.insert(serviceRequests).values(values).returning({ id: serviceRequests.id });
+    } catch (e: any) {
+      const msg = String(e?.cause?.message || e?.message || e).toLowerCase();
+      if (msg.includes("no such column") && msg.includes("tracking_token")) {
+        try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
+        inserted = await db.insert(serviceRequests).values(values).returning({ id: serviceRequests.id });
+      } else throw e;
+    }
 
+    const id = inserted?.[0]?.id;
     revalidatePath("/admin/requests");
-    return { ok: true, message: "Your service request has been sent. We'll get back to you soon." };
+    const trackingUrl = id ? `/services/request/${id}?token=${trackingToken}` : undefined;
+    return { ok: true, message: "Your service request has been sent. Save your tracking link to check progress.", trackingUrl };
   } catch (error) {
     console.error("[submitServiceRequest]", error);
     return { ok: false, message: "Could not send your request right now. Please try again." };
@@ -154,7 +180,17 @@ export async function createCheckout(_: ActionState, formData: FormData): Promis
       return { ok: false, message: "Invalid checkout data.", errors: parsed.error.flatten().fieldErrors };
     }
 
-    const dbProducts = await db.query.products.findMany();
+    let dbProducts;
+    try {
+      dbProducts = await db.query.products.findMany();
+    } catch (e: any) {
+      const msg = String(e?.cause?.message || e?.message || e).toLowerCase();
+      if (msg.includes("no such column") && msg.includes("offer_price_cents")) {
+        try { await db.run(sql`ALTER TABLE products ADD COLUMN offer_price_cents INTEGER`); } catch {}
+        const rows = await db.select().from(products);
+        dbProducts = rows.map((r: any) => ({ ...r, offerPriceCents: r.offerPriceCents ?? null }));
+      } else throw e;
+    }
     const selected = parsed.data.items.map((item) => {
       const product = dbProducts.find((p) => p.id === item.productId && p.active);
       if (!product) throw new Error("Product not found");
@@ -210,6 +246,26 @@ export async function createCheckout(_: ActionState, formData: FormData): Promis
         });
         await db.update(orders).set({ stripeSessionId: init.reference }).where(eq(orders.id, order.id));
         revalidatePath("/admin/orders");
+
+        const publicKey = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY;
+        if (publicKey) {
+          return {
+            ok: true,
+            message: "Payment initialized.",
+            orderId: order.id,
+            downloadToken,
+            paystack: {
+              accessCode: init.access_code,
+              reference: init.reference,
+              publicKey,
+              email: parsed.data.email,
+              amount: totalCents,
+              currency,
+              orderId: order.id,
+              downloadToken,
+            },
+          };
+        }
         redirect(init.authorization_url);
       } catch (e: any) {
         if (typeof e === "object" && e && "digest" in e && String((e as any).digest).startsWith("NEXT_REDIRECT")) {

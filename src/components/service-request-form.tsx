@@ -36,7 +36,16 @@ export function ServiceRequestForm({ services }: { services: Service[] }) {
         <label className="mb-1 block text-sm font-medium">Project details</label>
         <Textarea name="message" required minLength={10} rows={5} placeholder="Tell us what you need..." />
       </div>
-      {state.message && <p className={`text-sm ${state.ok ? "text-success" : "text-danger"}`}>{state.message}</p>}
+      {state.message && (
+        <div className={`text-sm ${state.ok ? "text-success" : "text-danger"}`}>
+          <p>{state.message}</p>
+          {state.ok && state.trackingUrl && (
+            <a href={state.trackingUrl} className="mt-1 inline-block font-medium underline underline-offset-2">
+              Track your request progress
+            </a>
+          )}
+        </div>
+      )}
       <Button type="submit" disabled={pending}>{pending ? "Sending..." : "Request Service"}</Button>
     </form>
   );

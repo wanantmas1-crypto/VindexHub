@@ -77,26 +77,41 @@ export async function getAllCategories() {
   } catch (e) { logDbError("getAllCategories", e); return []; }
 }
 
+const activeProductSelectBase = {
+  id: products.id, categoryId: products.categoryId, slug: products.slug, name: products.name,
+  description: products.description, features: products.features, screenshots: products.screenshots,
+  systemRequirements: products.systemRequirements, changelog: products.changelog, faqs: products.faqs,
+  priceCents: products.priceCents, currency: products.currency, imageUrl: products.imageUrl,
+  fileUrl: products.fileUrl, downloadUrl: products.downloadUrl, licenseType: products.licenseType,
+  version: products.version, active: products.active, createdAt: products.createdAt,
+  categoryName: categories.name, categorySlug: categories.slug,
+} as const;
+
+function isMissingColumn(e: unknown, col: string) {
+  const msg = String((e as any)?.cause?.message || (e as any)?.message || e).toLowerCase();
+  return msg.includes("no such column") && msg.includes(col.toLowerCase());
+}
+
 export async function getActiveProducts(opts?: string | { categorySlug?: string; q?: string; sort?: string }) {
   try {
     const categorySlug = typeof opts === "string" ? opts : opts?.categorySlug;
     const q = typeof opts === "object" ? opts?.q?.toLowerCase().trim() : undefined;
     const sort = typeof opts === "object" ? opts?.sort : undefined;
 
-    const rows = await db
-      .select({
-        id: products.id, categoryId: products.categoryId, slug: products.slug, name: products.name,
-        description: products.description, features: products.features, screenshots: products.screenshots,
-        systemRequirements: products.systemRequirements, changelog: products.changelog, faqs: products.faqs,
-        priceCents: products.priceCents, offerPriceCents: products.offerPriceCents, currency: products.currency, imageUrl: products.imageUrl,
-        fileUrl: products.fileUrl, downloadUrl: products.downloadUrl, licenseType: products.licenseType,
-        version: products.version, active: products.active, createdAt: products.createdAt,
-        categoryName: categories.name, categorySlug: categories.slug,
-      })
-      .from(products)
-      .leftJoin(categories, eq(products.categoryId, categories.id))
-      .where(eq(products.active, true))
-      .orderBy(desc(products.createdAt));
+    const run = (withOffer: boolean) =>
+      db.select(withOffer ? { ...activeProductSelectBase, offerPriceCents: products.offerPriceCents } : { ...activeProductSelectBase, offerPriceCents: sql<number | null>`null` })
+        .from(products)
+        .leftJoin(categories, eq(products.categoryId, categories.id))
+        .where(eq(products.active, true))
+        .orderBy(desc(products.createdAt));
+
+    let rows;
+    try { rows = await run(true); }
+    catch (e) {
+      if (!isMissingColumn(e, "offer_price_cents")) throw e;
+      try { await db.run(sql`ALTER TABLE products ADD COLUMN offer_price_cents INTEGER`); } catch {}
+      rows = await run(false);
+    }
 
     let filtered = rows;
     if (categorySlug) filtered = filtered.filter((p) => p.categorySlug === categorySlug);
@@ -111,27 +126,32 @@ export async function getActiveProducts(opts?: string | { categorySlug?: string;
 
 export async function getProductBySlug(slug: string) {
   try {
-    const rows = await db
-      .select({
-        id: products.id, categoryId: products.categoryId, slug: products.slug, name: products.name,
-        description: products.description, features: products.features, screenshots: products.screenshots,
-        systemRequirements: products.systemRequirements, changelog: products.changelog, faqs: products.faqs,
-        priceCents: products.priceCents, offerPriceCents: products.offerPriceCents, currency: products.currency, imageUrl: products.imageUrl,
-        fileUrl: products.fileUrl, downloadUrl: products.downloadUrl, licenseType: products.licenseType,
-        version: products.version, active: products.active, createdAt: products.createdAt,
-        categoryName: categories.name, categorySlug: categories.slug,
-      })
-      .from(products)
-      .leftJoin(categories, eq(products.categoryId, categories.id))
-      .where(and(eq(products.slug, slug), eq(products.active, true)))
-      .limit(1);
+    const run = (withOffer: boolean) =>
+      db.select(withOffer ? { ...activeProductSelectBase, offerPriceCents: products.offerPriceCents } : { ...activeProductSelectBase, offerPriceCents: sql<number | null>`null` })
+        .from(products)
+        .leftJoin(categories, eq(products.categoryId, categories.id))
+        .where(and(eq(products.slug, slug), eq(products.active, true)))
+        .limit(1);
+    let rows;
+    try { rows = await run(true); }
+    catch (e) {
+      if (!isMissingColumn(e, "offer_price_cents")) throw e;
+      try { await db.run(sql`ALTER TABLE products ADD COLUMN offer_price_cents INTEGER`); } catch {}
+      rows = await run(false);
+    }
     return rows[0];
   } catch (e) { logDbError("getProductBySlug", e); return undefined; }
 }
 
 export async function getProductById(id: number) {
   try { return await db.query.products.findFirst({ where: eq(products.id, id) }); }
-  catch (e) { logDbError("getProductById", e); return undefined; }
+  catch (e) {
+    if (!isMissingColumn(e, "offer_price_cents")) { logDbError("getProductById", e); return undefined; }
+    try {
+      const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
+      return rows[0] ? { ...rows[0], offerPriceCents: null } as any : undefined;
+    } catch (e2) { logDbError("getProductById", e2); return undefined; }
+  }
 }
 
 export async function getActiveServices() {
@@ -187,17 +207,20 @@ export async function getAdminStats() {
 
 export async function getAllProducts() {
   try {
-    return await db
-      .select({
-        id: products.id, categoryId: products.categoryId, slug: products.slug, name: products.name,
-        description: products.description, features: products.features, priceCents: products.priceCents,
-        offerPriceCents: products.offerPriceCents, currency: products.currency, imageUrl: products.imageUrl, fileUrl: products.fileUrl,
-        downloadUrl: products.downloadUrl, licenseType: products.licenseType, version: products.version,
-        active: products.active, createdAt: products.createdAt, categoryName: categories.name,
-      })
-      .from(products)
-      .leftJoin(categories, eq(products.categoryId, categories.id))
-      .orderBy(desc(products.createdAt));
+    const run = (withOffer: boolean) => db.select({
+      id: products.id, categoryId: products.categoryId, slug: products.slug, name: products.name,
+      description: products.description, features: products.features, priceCents: products.priceCents,
+      offerPriceCents: withOffer ? products.offerPriceCents : sql<number | null>`null`,
+      currency: products.currency, imageUrl: products.imageUrl, fileUrl: products.fileUrl,
+      downloadUrl: products.downloadUrl, licenseType: products.licenseType, version: products.version,
+      active: products.active, createdAt: products.createdAt, categoryName: categories.name,
+    }).from(products).leftJoin(categories, eq(products.categoryId, categories.id)).orderBy(desc(products.createdAt));
+    try { return await run(true); }
+    catch (e) {
+      if (!isMissingColumn(e, "offer_price_cents")) throw e;
+      try { await db.run(sql`ALTER TABLE products ADD COLUMN offer_price_cents INTEGER`); } catch {}
+      return await run(false);
+    }
   } catch (e) { logDbError("getAllProducts", e); return []; }
 }
 export async function getAllServices() {
@@ -214,7 +237,18 @@ export async function getAllReviews() {
 }
 export async function getAllServiceRequests() {
   try { return await db.select().from(serviceRequests).orderBy(desc(serviceRequests.createdAt)); }
-  catch (e) { logDbError("getAllServiceRequests", e); return []; }
+  catch (e) {
+    if (!isMissingColumn(e, "tracking_token")) { logDbError("getAllServiceRequests", e); return []; }
+    try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
+    try {
+      const rows = await db.select({
+        id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email,
+        company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message,
+        status: serviceRequests.status, createdAt: serviceRequests.createdAt,
+      }).from(serviceRequests).orderBy(desc(serviceRequests.createdAt));
+      return rows.map((r) => ({ ...r, trackingToken: null as string | null }));
+    } catch (e2) { logDbError("getAllServiceRequests", e2); return []; }
+  }
 }
 export async function getAllOrders() {
   try {
@@ -230,7 +264,12 @@ export async function getAnalytics() {
       db.select().from(orders).orderBy(desc(orders.createdAt)),
       db.select().from(orderItems),
       db.select().from(reviews),
-      db.select().from(serviceRequests),
+      db.select().from(serviceRequests).catch(async (e) => {
+        if (!isMissingColumn(e, "tracking_token")) throw e;
+        try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
+        const rows = await db.select({ id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email, company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message, status: serviceRequests.status, createdAt: serviceRequests.createdAt }).from(serviceRequests);
+        return rows.map((r) => ({ ...r, trackingToken: null as string | null })) as any;
+      }),
       db.select().from(products),
     ]);
 
@@ -259,7 +298,7 @@ export async function getAnalytics() {
       pending: allReviews.filter((r) => r.status === "pending").length,
       rejected: allReviews.filter((r) => r.status === "rejected").length,
     };
-    const requestCounts = allRequests.reduce<Record<string, number>>((acc, r) => { acc[r.status] = (acc[r.status] ?? 0) + 1; return acc; }, {});
+    const requestCounts = (allRequests as Array<{ status: string }>).reduce<Record<string, number>>((acc, r) => { acc[r.status] = (acc[r.status] ?? 0) + 1; return acc; }, {});
 
     return {
       revenueCents, paidOrders: paidOrders.length, totalOrders: allOrders.length, avgOrderCents,
