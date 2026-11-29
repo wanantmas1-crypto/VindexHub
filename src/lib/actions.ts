@@ -48,7 +48,8 @@ export async function submitServiceRequest(_: ActionState, formData: FormData): 
   const trackingToken = randomUUID();
   try {
     const values = {
-      serviceId: data.serviceId,
+      serviceId: data.serviceId ?? null,
+      customService: data.customService?.trim() || null,
       name: data.name,
       email: data.email,
       company: data.company || null,
@@ -59,14 +60,18 @@ export async function submitServiceRequest(_: ActionState, formData: FormData): 
       trackingToken,
     } as any;
     let inserted;
-    try {
-      inserted = await db.insert(serviceRequests).values(values).returning({ id: serviceRequests.id });
-    } catch (e: any) {
-      const msg = String(e?.cause?.message || e?.message || e).toLowerCase();
-      if (msg.includes("no such column") && msg.includes("tracking_token")) {
-        try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
+    for (let i = 0; i < 3; i++) {
+      try {
         inserted = await db.insert(serviceRequests).values(values).returning({ id: serviceRequests.id });
-      } else throw e;
+        break;
+      } catch (e: any) {
+        const msg = String(e?.cause?.message || e?.message || e).toLowerCase();
+        const missingTracking = msg.includes("no such column") && msg.includes("tracking_token");
+        const missingCustom = msg.includes("no such column") && msg.includes("custom_service");
+        if (missingTracking) { try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {} continue; }
+        if (missingCustom) { try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN custom_service TEXT`); } catch {} continue; }
+        throw e;
+      }
     }
 
     const id = inserted?.[0]?.id;

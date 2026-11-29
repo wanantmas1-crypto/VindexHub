@@ -18,7 +18,7 @@ export default async function AdminRequestsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-medium">{req.name} <span className="text-muted font-normal">({req.email})</span></div>
-                <div className="text-sm text-muted">Service #{req.serviceId} • {new Date(req.createdAt).toLocaleString()}</div>
+                <div className="text-sm text-muted">{(req as any).customService ? `Custom: ${(req as any).customService}` : `Service #${req.serviceId}`} • {new Date(req.createdAt).toLocaleString()}</div>
                 {(req as any).trackingToken && (
                   <Link href={`/services/request/${req.id}?token=${(req as any).trackingToken}`} className="mt-1 inline-block text-xs text-primary underline underline-offset-2" target="_blank">
                     Open tracking link

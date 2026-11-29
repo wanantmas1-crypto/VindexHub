@@ -1,13 +1,17 @@
 import { z } from "zod";
 
 export const serviceRequestSchema = z.object({
-  serviceId: z.coerce.number().int().positive(),
+  serviceId: z.preprocess((v) => (v === "" || v === "other" || v == null ? undefined : v), z.coerce.number().int().positive().optional()),
+  customService: z.string().max(160).optional().or(z.literal("")),
   name: z.string().min(2, "Name is required").max(100),
   email: z.string().email("Valid email is required"),
   company: z.string().max(120).optional().or(z.literal("")),
   budget: z.string().max(120).optional().or(z.literal("")),
   timeline: z.string().max(120).optional().or(z.literal("")),
   message: z.string().min(10, "Please provide more detail").max(2000),
+}).refine((d) => d.serviceId || (d.customService && d.customService.trim().length >= 2), {
+  message: "Select a service or describe the service you need.",
+  path: ["customService"],
 });
 
 export const reviewSchema = z.object({

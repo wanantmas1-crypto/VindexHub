@@ -78,6 +78,7 @@ async function main() {
     CREATE TABLE IF NOT EXISTS service_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       service_id INTEGER REFERENCES services(id),
+      custom_service TEXT,
       name TEXT NOT NULL,
       email TEXT NOT NULL,
       company TEXT,

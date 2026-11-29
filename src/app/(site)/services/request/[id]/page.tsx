@@ -39,6 +39,7 @@ export default async function ServiceRequestTrackingPage({
       .select({
         id: serviceRequests.id,
         serviceId: serviceRequests.serviceId,
+        customService: serviceRequests.customService,
         name: serviceRequests.name,
         email: serviceRequests.email,
         status: serviceRequests.status,
@@ -53,11 +54,18 @@ export default async function ServiceRequestTrackingPage({
     row = rows[0];
   } catch (e: any) {
     const msg = String(e?.cause?.message || e?.message || e).toLowerCase();
-    if (msg.includes("no such column") && msg.includes("tracking_token")) {
+    if (msg.includes("no such column") && (msg.includes("tracking_token") || msg.includes("custom_service"))) {
       try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
-      return notFound();
+      try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN custom_service TEXT`); } catch {}
+      try {
+        const rows = await db
+          .select({ id: serviceRequests.id, serviceId: serviceRequests.serviceId, customService: serviceRequests.customService, name: serviceRequests.name, email: serviceRequests.email, status: serviceRequests.status, trackingToken: serviceRequests.trackingToken, createdAt: serviceRequests.createdAt, serviceName: services.name })
+          .from(serviceRequests).leftJoin(services, eq(serviceRequests.serviceId, services.id)).where(eq(serviceRequests.id, requestId)).limit(1);
+        row = rows[0];
+      } catch { return notFound(); }
+    } else {
+      throw e;
     }
-    throw e;
   }
 
   if (!row || !row.trackingToken || row.trackingToken !== token) notFound();
@@ -72,7 +80,7 @@ export default async function ServiceRequestTrackingPage({
         <div className="mx-auto max-w-2xl">
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Service request</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight">Track your request</h1>
-          <p className="mt-2 text-muted">Request #{row.id} {row.serviceName ? `for ${row.serviceName}` : ""}</p>
+          <p className="mt-2 text-muted">Request #{row.id} {row.serviceName ? `for ${row.serviceName}` : row.customService ? `for ${row.customService}` : ""}</p>
 
           <div className="mt-8 rounded-2xl border border-border bg-surface p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">

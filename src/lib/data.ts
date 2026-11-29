@@ -238,16 +238,23 @@ export async function getAllReviews() {
 export async function getAllServiceRequests() {
   try { return await db.select().from(serviceRequests).orderBy(desc(serviceRequests.createdAt)); }
   catch (e) {
-    if (!isMissingColumn(e, "tracking_token")) { logDbError("getAllServiceRequests", e); return []; }
-    try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
-    try {
-      const rows = await db.select({
-        id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email,
-        company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message,
-        status: serviceRequests.status, createdAt: serviceRequests.createdAt,
-      }).from(serviceRequests).orderBy(desc(serviceRequests.createdAt));
-      return rows.map((r) => ({ ...r, trackingToken: null as string | null }));
-    } catch (e2) { logDbError("getAllServiceRequests", e2); return []; }
+    const msg = String((e as any)?.cause?.message || (e as any)?.message || e).toLowerCase();
+    if (msg.includes("no such column") && (msg.includes("tracking_token") || msg.includes("custom_service"))) {
+      try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
+      try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN custom_service TEXT`); } catch {}
+      try { return await db.select().from(serviceRequests).orderBy(desc(serviceRequests.createdAt)); }
+      catch {
+        try {
+          const rows = await db.select({
+            id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email,
+            company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message,
+            status: serviceRequests.status, createdAt: serviceRequests.createdAt,
+          }).from(serviceRequests).orderBy(desc(serviceRequests.createdAt));
+          return rows.map((r) => ({ ...r, trackingToken: null as string | null, customService: null as string | null }));
+        } catch (e2) { logDbError("getAllServiceRequests", e2); return []; }
+      }
+    }
+    logDbError("getAllServiceRequests", e); return [];
   }
 }
 export async function getAllOrders() {
@@ -265,10 +272,14 @@ export async function getAnalytics() {
       db.select().from(orderItems),
       db.select().from(reviews),
       db.select().from(serviceRequests).catch(async (e) => {
-        if (!isMissingColumn(e, "tracking_token")) throw e;
+        const msg = String((e as any)?.cause?.message || (e as any)?.message || e).toLowerCase();
+        if (!(msg.includes("no such column") && (msg.includes("tracking_token") || msg.includes("custom_service")))) throw e;
         try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN tracking_token TEXT`); } catch {}
-        const rows = await db.select({ id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email, company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message, status: serviceRequests.status, createdAt: serviceRequests.createdAt }).from(serviceRequests);
-        return rows.map((r) => ({ ...r, trackingToken: null as string | null })) as any;
+        try { await db.run(sql`ALTER TABLE service_requests ADD COLUMN custom_service TEXT`); } catch {}
+        try { return await db.select().from(serviceRequests) as any; } catch {
+          const rows = await db.select({ id: serviceRequests.id, serviceId: serviceRequests.serviceId, name: serviceRequests.name, email: serviceRequests.email, company: serviceRequests.company, budget: serviceRequests.budget, timeline: serviceRequests.timeline, message: serviceRequests.message, status: serviceRequests.status, createdAt: serviceRequests.createdAt }).from(serviceRequests);
+          return rows.map((r) => ({ ...r, trackingToken: null as string | null, customService: null as string | null })) as any;
+        }
       }),
       db.select().from(products),
     ]);

@@ -63,6 +63,7 @@ export const services = sqliteTable("services", {
 export const serviceRequests = sqliteTable("service_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   serviceId: integer("service_id").references(() => services.id),
+  customService: text("custom_service"),
   name: text("name").notNull(),
   email: text("email").notNull(),
   company: text("company"),
