@@ -1,5 +1,6 @@
 import "server-only";
 
+import nodemailer from "nodemailer";
 import { Resend } from "resend";
 import { formatPrice } from "./utils";
 import { generateReceiptPdf } from "./pdf";
@@ -24,10 +25,27 @@ function getResend() {
   return new Resend(key);
 }
 
+function getSmtpTransport() {
+  const host = process.env.SMTP_HOST;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!host || !user || !pass) return null;
+  const port = Number(process.env.SMTP_PORT || 465);
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  });
+}
+
+function getFromEmail() {
+  return process.env.SMTP_FROM || process.env.RESEND_FROM_EMAIL || process.env.SMTP_USER;
+}
+
 export async function sendPurchaseReceiptEmail(input: PurchaseReceiptEmailInput) {
-  const resend = getResend();
-  const from = process.env.RESEND_FROM_EMAIL;
-  if (!resend || !from) return { sent: false, reason: "email_not_configured" as const };
+  const from = getFromEmail();
+  if (!from) return { sent: false, reason: "email_not_configured" as const };
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://vindex-hub.vercel.app";
   const receiptUrl = input.downloadToken
@@ -79,22 +97,32 @@ export async function sendPurchaseReceiptEmail(input: PurchaseReceiptEmailInput)
     </div>
   </div>`;
 
-  const { error } = await resend.emails.send({
-    from,
-    to: input.to,
-    subject: `Your Vindex Hub receipt - Order #${input.orderId}`,
-    html,
-    attachments: [
-      {
-        filename: `receipt-${input.receiptNumber}.pdf`,
-        content: Buffer.from(pdfBytes),
-      },
-    ],
-  });
+  const subject = `Your Vindex Hub receipt - Order #${input.orderId}`;
+  const attachment = {
+    filename: `receipt-${input.receiptNumber}.pdf`,
+    content: Buffer.from(pdfBytes),
+  };
 
-  if (error) {
-    console.error("[email.sendPurchaseReceipt]", error);
-    return { sent: false as const, reason: "send_failed" as const };
+  const smtp = getSmtpTransport();
+  if (smtp) {
+    try {
+      await smtp.sendMail({ from, to: input.to, subject, html, attachments: [attachment] });
+      return { sent: true as const };
+    } catch (e) {
+      console.error("[email.smtp]", e);
+      return { sent: false as const, reason: "send_failed" as const };
+    }
   }
-  return { sent: true as const };
+
+  const resend = getResend();
+  if (resend) {
+    const { error } = await resend.emails.send({ from, to: input.to, subject, html, attachments: [attachment] });
+    if (error) {
+      console.error("[email.resend]", error);
+      return { sent: false as const, reason: "send_failed" as const };
+    }
+    return { sent: true as const };
+  }
+
+  return { sent: false, reason: "email_not_configured" as const };
 }
