@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "./db";
 import { orderItems, orders, products, receipts } from "./db/schema";
 import { createLicenseKey, createReceiptNumber, downloadExpiryDate } from "./orders";
+import { sendPurchaseReceiptEmail } from "./email";
 
 export type FulfillPaymentInput = {
   orderId: number;
@@ -19,14 +20,14 @@ export type FulfillPaymentInput = {
  * Only call after payment has been confirmed by the payment provider.
  */
 export async function fulfillPaidOrder(input: FulfillPaymentInput) {
-  return await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const order = await tx.query.orders.findFirst({ where: eq(orders.id, input.orderId) });
     if (!order) throw new Error("Order not found");
 
     // Idempotency: if already paid, ensure receipt exists and return.
     if (order.status === "paid") {
       const existingReceipt = await tx.query.receipts.findFirst({ where: eq(receipts.orderId, order.id) });
-      return { order, alreadyPaid: true, receiptId: existingReceipt?.id ?? null };
+      return { order, alreadyPaid: true as const, receiptId: existingReceipt?.id ?? null, items: [] as any[] };
     }
 
     if (order.status !== "pending") {
@@ -62,7 +63,7 @@ export async function fulfillPaidOrder(input: FulfillPaymentInput) {
     const updated = await tx.query.orders.findFirst({ where: eq(orders.id, order.id) });
     if (!updated || updated.status !== "paid") {
       const existingReceipt = await tx.query.receipts.findFirst({ where: eq(receipts.orderId, order.id) });
-      return { order: updated ?? order, alreadyPaid: true, receiptId: existingReceipt?.id ?? null };
+      return { order: updated ?? order, alreadyPaid: true as const, receiptId: existingReceipt?.id ?? null, items: [] as any[] };
     }
 
     const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
@@ -108,6 +109,29 @@ export async function fulfillPaidOrder(input: FulfillPaymentInput) {
       receiptId = receipt.id;
     }
 
-    return { order: updated, alreadyPaid: false, receiptId };
+    return { order: updated, alreadyPaid: false as const, receiptId, items };
   });
+
+  if (!result.alreadyPaid) {
+    try {
+      const items = result.items as any[];
+      await sendPurchaseReceiptEmail({
+        to: result.order.email,
+        orderId: result.order.id,
+        receiptNumber: result.order.receiptNumber ?? `VINDEX-${result.order.id}`,
+        issuedAt: result.order.paidAt ?? new Date().toISOString(),
+        paidAt: result.order.paidAt,
+        paymentMethod: result.order.paymentMethod,
+        reference: result.order.mpesaReceiptNumber ?? result.order.stripePaymentIntentId ?? null,
+        currency: result.order.currency,
+        totalCents: result.order.totalCents,
+        downloadToken: result.order.downloadToken,
+        items: items.map((i) => ({ name: i.productName, quantity: i.quantity, unitPriceCents: i.unitPriceCents })),
+      });
+    } catch (e) {
+      console.error("[fulfillment.email]", e);
+    }
+  }
+
+  return { order: result.order, alreadyPaid: result.alreadyPaid, receiptId: result.receiptId };
 }
